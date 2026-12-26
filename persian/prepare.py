@@ -25,14 +25,19 @@ UNREADABLE = re.compile(r"[0-9۰-۹٠-٩A-Za-z@#%&*_=+<>{}\[\]\\/|~^$]")
 SENTENCE_END = ".!?؟…"
 
 
-def clean(text: str | None) -> str | None:
-    """The transcript in one spelling, or None when it does not show how it was read (digits, Latin letters, signs)."""
+def clean(text: str | None, *, whole: bool = False) -> str | None:
+    """The transcript in one spelling, or None when it does not show how it was read (digits, Latin letters, signs).
+
+    Only a ``whole`` sentence gets a missing full stop: a clip cut inside a sentence does not sound finished.
+    """
     text = (text or "").translate(SAME_LETTERS).replace('"', "").replace("«", "").replace("»", "")
     if not text.strip() or UNREADABLE.search(text):
         return None
     text = re.sub(r"\s+([.!?؟،؛:…])", r"\1", " ".join(text.split()))
-    text = text.strip(" ،؛:-")
-    return text if text[-1:] in SENTENCE_END else text + "."
+    text = text.strip(" -")
+    if not whole or text[-1:] in SENTENCE_END:
+        return text
+    return text.rstrip("،؛: ") + "."
 
 
 @dataclass(frozen=True)
@@ -55,7 +60,7 @@ class Source:
         """Text, speaker, samples and sample rate of one row."""
         if self.speaker is None:
             samples, rate = sf.read(BytesIO(row["audio"].as_py()["bytes"]), dtype="float32")
-            return clean(row["text"].as_py()), f"{self.name}-{row['speaker_id'].as_py()}", samples, rate
+            return clean(row["text"].as_py(), whole=True), f"{self.name}-{row['speaker_id'].as_py()}", samples, rate
         samples = row["audio"].values.to_numpy(zero_copy_only=False).astype(np.float32)
         text = clean(row["transcript"].as_py())
         if "CER" in row and (row["CER"].as_py() is None or row["CER"].as_py() > 0.05):

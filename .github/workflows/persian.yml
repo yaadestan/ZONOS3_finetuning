@@ -18,5 +18,6 @@ jobs:
           python persian/prepare.py --hours 0.3 --output data/raw/persian
       - run: |
           wc -l data/raw/persian/manifest.jsonl
-          shuf -n 12 --random-source=<(yes) data/raw/persian/manifest.jsonl
-          for source in neyshekar mana informal; do file "$(ls data/raw/persian/$source/*.flac | head -1)"; done
+          for source in neyshekar mana informal; do
+            grep "\"audio\": \"$source/" data/raw/persian/manifest.jsonl | head -5
+            file "$(ls data/raw/persian/$source/*.flac | head -1)"; done

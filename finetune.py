@@ -102,6 +102,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=0,
         help="Every N steps: adapter snapshots (LoRA) or a resumable training state (full fine-tunes); 0 disables.",
     )
+    parser.add_argument(
+        "--export-every",
+        type=int,
+        default=0,
+        help="Full fine-tunes: every N steps also write the public-inference model beside --output as step-N, to choose by ear.",
+    )
     parser.add_argument("--keep-checkpoints", type=int, default=2, help="Resumable training states to keep")
     parser.add_argument(
         "--resume",
@@ -840,6 +846,8 @@ def main() -> None:
                 save_adapter_snapshot(model, args.output, step_number, rank)
             if resumable and lora_config is None:  # the final state makes a chained --resume window a no-op
                 save_train_state(model, optimizer, run_output, step_number, epoch, consumed, args, rank)
+        if lora_config is None and args.export_every > 0 and step_number % args.export_every == 0 and not final:
+            save_for_public_inference(model, params, run_output / f"step-{step_number}", args, rank)
 
     save_for_public_inference(
         model, params, args.output, args, rank, lora_config=lora_config, targeted_modules=targeted_modules

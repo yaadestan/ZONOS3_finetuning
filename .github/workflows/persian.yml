@@ -12,15 +12,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uvx ruff check persian && bash -n persian/run.sh
-      # A few minutes of every source, through the same code as the real run.
-      - run: >-
-          uv run --no-project --python 3.12 --with numpy --with pyarrow --with soundfile --with huggingface-hub
-          python persian/prepare.py --hours 0.3 --output data/raw/persian
-      - run: >-
-          uv run --no-project --python 3.12 --with numpy --with pyarrow --with soundfile --with huggingface-hub
-          python persian/prepare.py --test --output data/raw/persian-test && wc -l data/raw/persian-test/manifest.jsonl
+      - run: uv venv -q --python 3.12 v && uv pip install -q -p v numpy pyarrow soundfile soxr huggingface-hub faster-whisper
+      # A few minutes of every source, through the same code as the real run; the small recogniser only shows that it works.
+      - run: v/bin/python persian/prepare.py --test --output data/raw/persian-test
+      - run: v/bin/python persian/prepare.py --hours 0.15 --without data/raw/persian-test/manifest.jsonl --output data/raw/persian
+      - run: v/bin/python persian/check.py data/raw/persian --model small --most 0.5 --speaker 0.5
       - run: |
-          wc -l data/raw/persian/manifest.jsonl
+          head -n 6 data/raw/persian/manifest.checked.jsonl > data/raw/persian/manifest.jsonl && v/bin/python - <<'END'
+          import sys
+          sys.path.insert(0, "persian"); sys.argv = ["", "data/raw/persian"]
+          import score
+          score.WhisperModel = lambda name, **o: __import__("faster_whisper").WhisperModel("small", **o)
+          score.main()
+          END
+          head -n 3 data/raw/persian/refused.jsonl
           for source in neyshekar mana informal; do
-            grep "\"audio\": \"$source/" data/raw/persian/manifest.jsonl | head -5
-            file "$(ls data/raw/persian/$source/*.flac | head -1)"; done
+            grep "\"audio\": \"$source/" data/raw/persian/manifest.checked.jsonl | head -4
+            file "$(ls data/raw/persian/$source/*.flac | head -1)"
+          done

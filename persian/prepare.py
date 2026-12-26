@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -19,29 +18,11 @@ import numpy as np
 import pyarrow.parquet as pq
 import soundfile as sf
 from huggingface_hub import HfFileSystem
-
-SAME_LETTERS = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ة": "ه", "ـ": None, "\u200d": None, "\u200f": None, "\u200e": None})
-UNREADABLE = re.compile(r"[0-9۰-۹٠-٩A-Za-z@#%&*_=+<>{}\[\]\\/|~^$]")
-SENTENCE_END = ".!?؟…"
+from letters import clean, letters
 
 
-def clean(text: str | None, *, whole: bool = False) -> str | None:
-    """The transcript in one spelling, or None when it does not show how it was read (digits, Latin letters, signs).
-
-    Only a ``whole`` sentence gets a missing full stop: a clip cut inside a sentence does not sound finished.
-    """
-    text = (text or "").translate(SAME_LETTERS).replace('"', "").replace("«", "").replace("»", "")
-    if not text.strip() or UNREADABLE.search(text):
-        return None
-    text = re.sub(r"\s+([.!?؟،؛:…])", r"\1", " ".join(text.split()))
-    text = text.strip(" -")
-    if not whole or text[-1:] in SENTENCE_END:
-        return text
-    return text.rstrip("،؛: ") + "."
-
-
-def trim(samples: np.ndarray, rate: int, margin: float = 0.12) -> np.ndarray:
-    """The clip without the silence around the speech, except for a short margin.
+def trim(samples: np.ndarray, rate: int, before: float = 0.1, after: float = 0.25) -> np.ndarray:
+    """The clip without the silence around the speech, except for a short margin (a longer one after it, for the end).
 
     Crowd recordings start with up to 1.3 s of it, which would teach the model to wait before it speaks.
     """
@@ -51,7 +32,7 @@ def trim(samples: np.ndarray, rate: int, margin: float = 0.12) -> np.ndarray:
         return samples
     level = 20 * np.log10(np.sqrt((frames**2).mean(axis=1)) + 1e-6)
     spoken = np.flatnonzero(level > np.percentile(level, 90) - 35)
-    return samples[max(0, int(spoken[0] * size - margin * rate)) : int((spoken[-1] + 1) * size + margin * rate)]
+    return samples[max(0, int(spoken[0] * size - before * rate)) : int((spoken[-1] + 1) * size + after * rate)]
 
 
 @dataclass(frozen=True)
@@ -91,7 +72,7 @@ SOURCES = (
 )
 
 
-def collect(source: Source, hours: float, args: argparse.Namespace, manifest) -> None:
+def collect(source: Source, hours: float, args: argparse.Namespace, unwanted: set[str], manifest) -> None:
     taken, spoken, dropped, count = 0.0, defaultdict(float), 0, 0
     folder = args.output / source.name
     folder.mkdir(parents=True, exist_ok=True)
@@ -102,7 +83,8 @@ def collect(source: Source, hours: float, args: argparse.Namespace, manifest) ->
         samples = trim(samples, rate)
         seconds = len(samples) / rate
         full = source.speaker is None and spoken[speaker] + seconds > args.speaker_minutes * 60
-        if text is None or full or not args.shortest <= seconds <= args.longest or np.abs(samples).max() < 0.02:
+        fits = args.shortest <= seconds <= args.longest and np.abs(samples).max() > 0.02
+        if text is None or full or not fits or letters(text) in unwanted or not 4 <= len(letters(text)) / seconds <= 16:
             dropped += 1
             continue
         path = folder / f"{count:06d}.flac"
@@ -111,6 +93,8 @@ def collect(source: Source, hours: float, args: argparse.Namespace, manifest) ->
         manifest.write(json.dumps(line, ensure_ascii=False) + "\n")
         count, taken = count + 1, taken + seconds
         spoken[speaker] += seconds
+        if args.test:
+            unwanted.add(letters(text))
     print(f"{source.name}: {count} clips, {taken / 3600:.2f} h, {len(spoken)} speakers, {dropped} left out", flush=True)
 
 
@@ -119,21 +103,25 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("data/raw/persian"))
     parser.add_argument("--hours", type=float, default=25, help="Hours in all; the sources keep their shares")
     parser.add_argument("--speaker-minutes", type=float, default=30, help="Most minutes of one speaker of a crowd source")
-    parser.add_argument("--test", action="store_true", help="Instead: 40 sentences of people who are not in the training data")
+    parser.add_argument("--test", action="store_true", help="Instead: 100 sentences of people who are not in the training data")
+    parser.add_argument("--without", type=Path, help="Test manifest: its sentences stay out, whoever says them")
     parser.add_argument("--shortest", type=float, default=1.5)
     parser.add_argument("--longest", type=float, default=15)
     args = parser.parse_args()
     sources = SOURCES
     if args.test:
         crowd = SOURCES[0]
-        sources = (replace(crowd, files=crowd.files.replace("train-", "test-"), clips=40),)
-        args.shortest, args.longest, args.speaker_minutes = 3, 9, 0.25
+        sources = (replace(crowd, files=crowd.files.replace("train-", "test-"), clips=100),)
+        args.shortest, args.longest, args.speaker_minutes = 3, 9, 0.6
     args.output.mkdir(parents=True, exist_ok=True)
+    unwanted = set()
+    if args.without:
+        unwanted = {letters(json.loads(line)["text"]) for line in args.without.read_text(encoding="utf-8").splitlines()}
     whole = sum(source.hours for source in sources)
     unfinished = args.output / "manifest.tmp"
     with unfinished.open("w", encoding="utf-8") as manifest:
         for source in sources:
-            collect(source, args.hours * source.hours / whole, args, manifest)
+            collect(source, args.hours * source.hours / whole, args, unwanted, manifest)
     unfinished.replace(args.output / "manifest.jsonl")
 
 

@@ -1,5 +1,5 @@
-# Persian pilot: configs/full-new-language.toml with a shorter schedule and a resumable state, so that a run
-# can stop as soon as the validation loss does, and a closed session loses 250 steps at most.
+# Persian pilot: configs/full-new-language.toml with a shorter schedule, a resumable state (a closed session loses
+# 250 steps at most) and a model every 500 steps. Choose among those by ear and score: the validation loss misleads.
 finetune_method = "full"
 steps = 1500
 batch_size = 4
@@ -13,6 +13,7 @@ val_fraction = 0.02
 eval_every = 250
 save_every = 250
 keep_checkpoints = 1
+export_every = 500
 qb_update = false
 compile = true
 export_merged = true

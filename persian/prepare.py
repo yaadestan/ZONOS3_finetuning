@@ -102,6 +102,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("data/raw/persian"))
     parser.add_argument("--hours", type=float, default=25, help="Hours in all; the sources keep their shares")
+    parser.add_argument("--only", choices=[source.name for source in SOURCES], help="Take one source alone")
     parser.add_argument("--speaker-minutes", type=float, default=30, help="Most minutes of one speaker of a crowd source")
     parser.add_argument("--shortest", type=float, default=1.5)
     parser.add_argument("--longest", type=float, default=15)
@@ -111,6 +112,8 @@ def main() -> None:
     unfinished = args.output / "manifest.tmp"
     with unfinished.open("w", encoding="utf-8") as manifest:
         for source in SOURCES:
+            if args.only not in (None, source.name):
+                continue
             collect(source, args.hours * source.hours / whole, args, manifest)
     unfinished.replace(args.output / "manifest.jsonl")
 

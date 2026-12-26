@@ -1,0 +1,18 @@
+name: measure
+on:
+  push:
+    branches: [measure]
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { source: [neyshekar, mana, informal] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: |
+          uv venv --python 3.12 -q v && uv pip install -q -p v numpy pyarrow soundfile huggingface-hub faster-whisper
+          v/bin/python persian/prepare.py --hours 9 --only ${{ matrix.source }}
+          v/bin/python persian/measure.py data/raw/persian ${{ matrix.source }} 150

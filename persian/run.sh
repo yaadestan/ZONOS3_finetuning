@@ -1,12 +1,12 @@
 #!/bin/bash
 # The Persian pilot, one stage at a time: bash persian/run.sh setup|data|check|before|encode|train|after
 # Every stage continues where it stopped. HOURS (35, before the check) and STEPS (1500) change the size;
-# PARTS (2 fit in 20 GB; the same for encode and train) is how many encoders share the card.
+# PARTS (1, the same for encode and train) is how many encoders share the card; each takes over 10 GB.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 HOURS="${HOURS:-35}"
 STEPS="${STEPS:-1500}"
-PARTS="${PARTS:-2}"
+PARTS="${PARTS:-1}"
 RAW=data/raw/persian
 TEST=data/raw/persian-test
 CODES=()

@@ -3,6 +3,7 @@
 
 A clip goes when too many letters differ, or when its beginning or end does (its neighbour's words are then usually in
 it). A crowd speaker goes when that is their usual result. manifest.checked.jsonl holds the rest, refused.jsonl the others.
+What was heard is kept in heard.jsonl, so an interrupted check goes on where it stopped.
 """
 
 import argparse
@@ -40,6 +41,8 @@ def main() -> None:
     parser.add_argument("--model", default="large-v3-turbo")
     args = parser.parse_args()
     lines = [json.loads(line) for line in (args.folder / "manifest.jsonl").read_text(encoding="utf-8").splitlines()]
+    memory = args.folder / "heard.jsonl"
+    known = dict(map(json.loads, memory.read_text(encoding="utf-8").splitlines())) if memory.exists() else {}
     model = WhisperModel(args.model, compute_type="auto", num_workers=4)
 
     def hear(line: dict) -> str:
@@ -49,14 +52,18 @@ def main() -> None:
         )
         return " ".join(part.text.strip() for part in parts)
 
+    new = [line for line in lines if line["audio"] not in known]
+    with ThreadPoolExecutor(4) as pool, memory.open("a", encoding="utf-8", buffering=1) as log:
+        for line, heard in zip(new, pool.map(hear, new), strict=True):
+            known[line["audio"]] = heard
+            log.write(json.dumps([line["audio"], heard], ensure_ascii=False) + "\n")
+            if len(known) % 1000 == 0:
+                print(f"heard {len(known)}/{len(lines)}", flush=True)
     shares, reasons = defaultdict(list), defaultdict(int)
-    with ThreadPoolExecutor(4) as pool:
-        for number, (line, heard) in enumerate(zip(lines, pool.map(hear, lines), strict=True), 1):
-            line["heard"] = heard
-            line["wrong"], line["refused"] = verdict(line["text"], heard, args.most)
-            shares[line["speaker"]].append(line["wrong"])
-            if number % 1000 == 0:
-                print(f"heard {number}/{len(lines)}", flush=True)
+    for line in lines:
+        line["heard"] = known[line["audio"]]
+        line["wrong"], line["refused"] = verdict(line["text"], line["heard"], args.most)
+        shares[line["speaker"]].append(line["wrong"])
     poor = {speaker for speaker, values in shares.items() if median(values) > args.speaker}
     with (args.folder / "refused.jsonl").open("w", encoding="utf-8") as refused, (args.folder / "checked.tmp").open("w", encoding="utf-8") as kept:
         for line in lines:

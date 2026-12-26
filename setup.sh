@@ -104,10 +104,19 @@ if requested == "auto" and detected == "cpu":
 PY
 
 # The language model (model.pth, params.json, tokenizer/) and the speaker encoder + registries the preprocessing uses.
-"${VENV_PATH}/bin/hf" download Zyphra/ZONOS3-Mini \
-  --include 'lm/zonos3_mini/*' --include 'speaker_encoders/*' --include 'registries/*' \
-  --revision "${ZONOS3_REVISION}" \
-  --local-dir "${PROJECT_ROOT}/artifacts/zonos3_mini"
+# One list of patterns: some versions of `hf download` only take the last of several --include options.
+"${VENV_PATH}/bin/python" - "${ZONOS3_REVISION}" "${PROJECT_ROOT}/artifacts/zonos3_mini" <<'PY'
+import sys
+
+from huggingface_hub import snapshot_download
+
+snapshot_download(
+    "Zyphra/ZONOS3-Mini",
+    revision=sys.argv[1],
+    local_dir=sys.argv[2],
+    allow_patterns=["lm/zonos3_mini/*", "speaker_encoders/*", "registries/*"],
+)
+PY
 ln -sfn "${PROJECT_ROOT}/artifacts/zonos3_mini/lm/zonos3_mini" "${PROJECT_ROOT}/artifacts/base_model"
 "${VENV_PATH}/bin/python" -c "import model; print('PyTorch training model import succeeded')"
 

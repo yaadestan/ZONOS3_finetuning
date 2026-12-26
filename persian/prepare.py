@@ -11,7 +11,7 @@ import json
 import re
 from collections import defaultdict
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
 
@@ -40,6 +40,20 @@ def clean(text: str | None, *, whole: bool = False) -> str | None:
     return text.rstrip("،؛: ") + "."
 
 
+def trim(samples: np.ndarray, rate: int, margin: float = 0.12) -> np.ndarray:
+    """The clip without the silence around the speech, except for a short margin.
+
+    Crowd recordings start with up to 1.3 s of it, which would teach the model to wait before it speaks.
+    """
+    size = rate // 100
+    frames = samples[: len(samples) // size * size].reshape(-1, size)
+    if not len(frames):
+        return samples
+    level = 20 * np.log10(np.sqrt((frames**2).mean(axis=1)) + 1e-6)
+    spoken = np.flatnonzero(level > np.percentile(level, 90) - 35)
+    return samples[max(0, int(spoken[0] * size - margin * rate)) : int((spoken[-1] + 1) * size + margin * rate)]
+
+
 @dataclass(frozen=True)
 class Source:
     name: str
@@ -47,6 +61,7 @@ class Source:
     columns: tuple[str, ...]
     hours: float
     speaker: str | None = None  # None: every row names its own
+    clips: int | None = None
 
     def rows(self) -> Iterator[dict]:
         hub = HfFileSystem()
@@ -81,9 +96,10 @@ def collect(source: Source, hours: float, args: argparse.Namespace, manifest) ->
     folder = args.output / source.name
     folder.mkdir(parents=True, exist_ok=True)
     for row in source.rows():
-        if taken >= hours * 3600:
+        if taken >= hours * 3600 or count == source.clips:
             break
         text, speaker, samples, rate = source.clip(row)
+        samples = trim(samples, rate)
         seconds = len(samples) / rate
         full = source.speaker is None and spoken[speaker] + seconds > args.speaker_minutes * 60
         if text is None or full or not args.shortest <= seconds <= args.longest or np.abs(samples).max() < 0.02:
@@ -103,14 +119,20 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("data/raw/persian"))
     parser.add_argument("--hours", type=float, default=25, help="Hours in all; the sources keep their shares")
     parser.add_argument("--speaker-minutes", type=float, default=30, help="Most minutes of one speaker of a crowd source")
+    parser.add_argument("--test", action="store_true", help="Instead: 40 sentences of people who are not in the training data")
     parser.add_argument("--shortest", type=float, default=1.5)
     parser.add_argument("--longest", type=float, default=15)
     args = parser.parse_args()
+    sources = SOURCES
+    if args.test:
+        crowd = SOURCES[0]
+        sources = (replace(crowd, files=crowd.files.replace("train-", "test-"), clips=40),)
+        args.shortest, args.longest, args.speaker_minutes = 3, 9, 0.25
     args.output.mkdir(parents=True, exist_ok=True)
-    whole = sum(source.hours for source in SOURCES)
+    whole = sum(source.hours for source in sources)
     unfinished = args.output / "manifest.tmp"
     with unfinished.open("w", encoding="utf-8") as manifest:
-        for source in SOURCES:
+        for source in sources:
             collect(source, args.hours * source.hours / whole, args, manifest)
     unfinished.replace(args.output / "manifest.jsonl")
 

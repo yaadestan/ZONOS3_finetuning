@@ -16,6 +16,9 @@ jobs:
       - run: >-
           uv run --no-project --python 3.12 --with numpy --with pyarrow --with soundfile --with huggingface-hub
           python persian/prepare.py --hours 0.3 --output data/raw/persian
+      - run: >-
+          uv run --no-project --python 3.12 --with numpy --with pyarrow --with soundfile --with huggingface-hub
+          python persian/prepare.py --test --output data/raw/persian-test && wc -l data/raw/persian-test/manifest.jsonl
       - run: |
           wc -l data/raw/persian/manifest.jsonl
           for source in neyshekar mana informal; do

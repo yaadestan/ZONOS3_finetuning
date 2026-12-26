@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+import soxr
 
 root, source, heard = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 lines = [json.loads(x) for x in (root / "manifest.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -34,6 +35,7 @@ for row, x in zip(rows, lines, strict=True):
 print(source, len(rows), "clips", len({r["speaker"] for r in rows}), "speakers; percentiles 5 25 50 75 95")
 for key in ("seconds", "speech", "snr", "top", "clipped", "before", "after", "cps"):
     print(f"  {key:8}", *(f"{v:9.2f}" for v in np.percentile([r[key] for r in rows], [5, 25, 50, 75, 95])))
+print("  speakers' minutes", sorted((round(sum(r["seconds"] for r in rows if r["speaker"] == s) / 60) for s in {r["speaker"] for r in rows}), reverse=True)[:12])
 print("  no closing mark:", sum(x["text"][-1] not in ".!?؟…" for x in lines))
 
 if heard:
@@ -43,7 +45,8 @@ if heard:
     plain = lambda t: re.sub(r"[^آ-ی]", "", t.replace("ي", "ی").replace("ك", "ک").replace("أ", "ا").replace("ۀ", "ه"))  # noqa: E731
     results = []
     for at in np.random.default_rng(1).permutation(len(lines))[:heard]:
-        parts, _ = model.transcribe(str(root / lines[at]["audio"]), language="fa", beam_size=1)
+        x, rate = sf.read(root / lines[at]["audio"], dtype="float32")
+        parts, _ = model.transcribe(soxr.resample(x, rate, 16000), language="fa", beam_size=1)
         said, want = " ".join(p.text for p in parts), lines[at]["text"]
         a, b = plain(want), plain(said)
         row = list(range(len(b) + 1))

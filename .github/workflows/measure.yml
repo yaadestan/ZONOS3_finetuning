@@ -13,6 +13,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: |
-          uv venv --python 3.12 -q v && uv pip install -q -p v numpy pyarrow soundfile huggingface-hub faster-whisper
+          uv venv --python 3.12 -q v && uv pip install -q -p v numpy pyarrow soundfile huggingface-hub faster-whisper soxr
           v/bin/python persian/prepare.py --hours 9 --only ${{ matrix.source }}
           v/bin/python persian/measure.py data/raw/persian ${{ matrix.source }} 150

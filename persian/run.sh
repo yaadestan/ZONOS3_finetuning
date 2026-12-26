@@ -1,13 +1,16 @@
 #!/bin/bash
 # The Persian pilot, one stage at a time: bash persian/run.sh setup|data|check|before|encode|train|after
-# Every stage continues where it stopped. HOURS (35, before the check) and STEPS (1500) change the size.
+# Every stage continues where it stopped. HOURS (35, before the check) and STEPS (1500) change the size;
+# PARTS (3, the same for encode and train) is how many encoders share the card.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 HOURS="${HOURS:-35}"
 STEPS="${STEPS:-1500}"
+PARTS="${PARTS:-3}"
 RAW=data/raw/persian
 TEST=data/raw/persian-test
-CODES=data/processed/persian.pt
+CODES=()
+for ((part = 0; part < PARTS; part++)); do CODES+=("data/processed/persian.${part}of$PARTS.pt"); done
 RUN=outputs/persian
 if [[ "${1:-}" != setup ]]; then
     source .venv/bin/activate
@@ -31,13 +34,22 @@ case "${1:-}" in
         python persian/score.py "$TEST" "$RUN/heard/released"
         ;;
     encode)
-        [[ -f "$CODES" ]] || python preprocess.py --manifest "$RAW/manifest.checked.jsonl" --no-normalize --checkpoint-every 1000 --output "$CODES"
+        running=()
+        for part in "${!CODES[@]}"; do
+            [[ ! -f "${CODES[part]}" ]] || continue
+            python preprocess.py --manifest "$RAW/manifest.checked.jsonl" --shard "$part/$PARTS" --no-normalize \
+                --checkpoint-every 1000 --output "${CODES[part]}" &
+            running+=($!)
+        done
+        failed=0
+        for one in "${running[@]}"; do wait "$one" || failed=1; done
+        exit "$failed"
         ;;
     train)
         GPUS="$(nvidia-smi -L | wc -l)"
         ((GPUS <= 2)) || GPUS=4
         torchrun --standalone --nproc-per-node="$GPUS" finetune.py --config persian/persian.toml \
-            --data "$CODES" --output "$RUN/checkpoint" --steps "$STEPS" --grad-accum $((4 / GPUS)) --resume
+            --data "${CODES[@]}" --output "$RUN/checkpoint" --steps "$STEPS" --grad-accum $((4 / GPUS)) --resume
         ;;
     after)
         for folder in "$RUN"/step-* "$RUN/checkpoint"; do
@@ -48,7 +60,7 @@ case "${1:-}" in
         done
         ;;
     *)
-        sed -n '2,3p' "${BASH_SOURCE[0]}"
+        sed -n '2,4p' "${BASH_SOURCE[0]}"
         exit 2
         ;;
 esac

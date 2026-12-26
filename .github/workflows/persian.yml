@@ -1,0 +1,22 @@
+name: persian
+on:
+  push:
+    paths: ["persian/**", ".github/workflows/persian.yml"]
+permissions:
+  contents: read
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff check persian && bash -n persian/run.sh
+      # A few minutes of every source, through the same code as the real run.
+      - run: >-
+          uv run --no-project --python 3.12 --with numpy --with pyarrow --with soundfile --with huggingface-hub
+          python persian/prepare.py --hours 0.3 --output data/raw/persian
+      - run: |
+          wc -l data/raw/persian/manifest.jsonl
+          shuf -n 12 --random-source=<(yes) data/raw/persian/manifest.jsonl
+          for source in neyshekar mana informal; do file "$(ls data/raw/persian/$source/*.flac | head -1)"; done

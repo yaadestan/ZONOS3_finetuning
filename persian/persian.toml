@@ -1,0 +1,18 @@
+# Persian pilot: configs/full-new-language.toml with a shorter schedule and a resumable state, so that a run
+# can stop as soon as the validation loss does, and a closed session loses 250 steps at most.
+finetune_method = "full"
+steps = 1500
+batch_size = 4
+grad_accum = 4
+warmup_steps = 100
+lr_scale = 0.02
+p_embedding = 0.9
+p_reference = 0.0
+condition_dropout = 0.2
+val_fraction = 0.02
+eval_every = 250
+save_every = 250
+keep_checkpoints = 1
+qb_update = false
+compile = true
+export_merged = true

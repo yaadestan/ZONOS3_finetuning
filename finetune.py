@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -549,13 +550,19 @@ def load_train_state(model, optimizer, path: Path) -> dict:
 
 
 def split_dataset(dataset: EncodedDataset, val_fraction: float, seed: int) -> tuple[Subset, Subset | None]:
-    indices = list(range(len(dataset)))
-    random.Random(seed).shuffle(indices)
-    val_count = int(round(len(indices) * val_fraction))
-    if val_fraction > 0.0:
-        val_count = max(1, val_count)
-    val_indices = sorted(indices[:val_count])
-    train_indices = sorted(indices[val_count:])
+    """Hold clips out by a hash of their audio codes: copies of a clip stay on one side, and a clip that was held
+    out once is held out in every later data file, so the validation losses of different runs can be compared."""
+    train_indices, val_indices, held = [], [], set()
+    for index, example in enumerate(dataset.examples):
+        codes = torch.as_tensor(example["codes"], dtype=torch.int64).contiguous()
+        digest = hashlib.blake2b(codes.numpy().tobytes(), digest_size=8, key=str(seed).encode()).digest()
+        if int.from_bytes(digest, "big") >= val_fraction * 2**64:
+            train_indices.append(index)
+        elif digest not in held:
+            held.add(digest)
+            val_indices.append(index)
+    if val_fraction > 0.0 and not val_indices:
+        raise ValueError("Validation split holds out no example; raise --val-fraction or change --split-seed")
     if not train_indices:
         raise ValueError("Validation split leaves no training examples")
     return Subset(dataset, train_indices), (Subset(dataset, val_indices) if val_indices else None)
